@@ -1,0 +1,28 @@
+name: Build and publish NEXUS webOS release
+on:
+  push:
+    branches: [main]
+    paths: [app/appinfo.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and package
+        run: |
+          node --check app/app.js
+          bash tools/package.sh app dist
+          ar t dist/*.ipk
+      - name: Publish versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("app/appinfo.json"))["version"])')"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release create "v$version" dist/*.ipk --target "$GITHUB_SHA" --title "NEXUS Command Center $version" --notes "Remote navigation and saved non-secret configuration; local trusted HTTPS supported. Hardware validation required."
