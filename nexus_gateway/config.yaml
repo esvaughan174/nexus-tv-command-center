@@ -1,0 +1,47 @@
+name: NEXUS Local TV Gateway
+version: "0.1.0"
+slug: nexus_tv_gateway
+description: Dedicated local encrypted TV status and entertainment gateway
+url: https://github.com/esvaughan174/nexus-tv-command-center
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: manual
+init: false
+homeassistant_api: true
+ingress: true
+ingress_port: 8099
+panel_admin: true
+ports:
+  8765/tcp: 8765
+ports_description:
+  8765/tcp: Encrypted local TV RPC (do not forward to the internet)
+options:
+  tv_ip: "0.0.0.0"
+  tv: ""
+  voice: ""
+  inside: ""
+  weather: ""
+  washerPower: ""
+  dryerPower: ""
+  washerStatus: ""
+  dryerStatus: ""
+  washerActive: ""
+  dryerActive: ""
+  frontCamera: ""
+  backCamera: ""
+schema:
+  tv_ip: str
+  tv: str
+  voice: str
+  inside: str
+  weather: str
+  washerPower: str
+  dryerPower: str
+  washerStatus: str
+  dryerStatus: str
+  washerActive: str
+  dryerActive: str
+  frontCamera: str
+  backCamera: str

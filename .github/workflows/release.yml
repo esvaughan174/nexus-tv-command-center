@@ -25,4 +25,4 @@ jobs:
             echo "Release already exists; refusing to overwrite."
             exit 1
           fi
-          gh release create "v$version" dist/*.ipk --target "$GITHUB_SHA" --title "NEXUS Command Center $version" --notes "Remote navigation and saved non-secret configuration; local trusted HTTPS supported. Hardware validation required."
+          gh release create "v$version" dist/*.ipk --target "$GITHUB_SHA" --title "NEXUS Command Center $version" --notes "Versioned NEXUS Command Center webOS package. See repository README for connection setup; hardware validation required."
