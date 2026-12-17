@@ -1,2 +1,1 @@
-# nexus-tv-command-center
-NEXUS Command Center for LG webOS — versioned application releases.
+NEXUS Command Center 0.4.1 — experimental LG webOS application. This public build has no embedded Home Assistant identifiers or credentials. Configure a trusted HTTPS URL, session-only token, and JSON entity map in Connect HA. Map keys: tv, voice, inside, weather, washerPower, dryerPower, washerStatus, dryerStatus, washerActive, dryerActive, frontCamera, backCamera. Only entity mappings are saved locally. No automatic startup, camera polling, or home key interception. Not yet tested on physical webOS hardware. Use LG Developer Mode for installation.

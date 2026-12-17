@@ -1,0 +1,11 @@
+{
+  "id": "com.nexus.commandcenter",
+  "version": "0.4.1",
+  "vendor": "NEXUS",
+  "type": "web",
+  "main": "index.html",
+  "title": "NEXUS Command Center",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "resolution": "1920x1080"
+}
