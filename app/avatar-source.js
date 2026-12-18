@@ -1,67 +1,72 @@
 import {SimliClient,LogLevel} from 'simli-client';
-const $=id=>document.getElementById(id), dialog=$('avatarDialog'), video=$('avatarVideo'), audio=$('avatarAudio'), visual=$('coreVisual');
-const code=$('avatarCode'), connect=$('avatarConnect'), speak=$('avatarSpeak'), stop=$('avatarStop'), button=$('avatarTest'), label=$('avatarStatus');
-let phase='idle', serial=0, active=null, timer=null, finish=null, polling=false, api='', access='', spoken=false,sent=false;
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-function msg(v){label.textContent=v;}
-function ui(){connect.disabled=phase!=='idle';speak.disabled=phase!=='ready';code.disabled=phase!=='idle';}
-function hidden(){return document.hidden||document.webkitHidden;}
-function base(){
- const raw=localStorage.getItem('nexus-gateway-url')||'', u=new URL(raw), a=u.hostname.split('.').map(Number);
- if(u.protocol!=='http:'||u.port!=='8765'||u.username||u.password||a.length!==4||!a.every(n=>Number.isInteger(n)&&n>=0&&n<=255)||!(a[0]===10||a[0]===192&&a[1]===168||a[0]===172&&a[1]>=16&&a[1]<=31))throw Error('Pair the local gateway first.');
- return 'http://'+u.hostname+':8766';
+const $=id=>document.getElementById(id),dlg=$('avatarDialog'),vid=$('avatarVideo'),aud=$('avatarAudio'),visual=$('coreVisual'),keybox=$('avatarCode'),link=$('avatarTest'),msg=$('avatarStatus');
+const enc=new TextEncoder(),dec=new TextDecoder(),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let key='',session=null,client=null,job='',busy=false,gen=0,phase='idle',heard=false,sent=false,hard=null,finish=null,openRetry=0;
+try{key=localStorage.getItem('nexus-avatar-pair')||'';}catch(e){}
+const hidden=()=>document.hidden||document.webkitHidden;
+function b64(b){let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function unb64(s){if(!/^[A-Za-z0-9_-]+$/.test(s))throw Error('Invalid encoding');return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));}
+function base(){const u=new URL(localStorage.getItem('nexus-gateway-url')||''),a=u.hostname.split('.').map(Number);if(u.protocol!=='http:'||u.port!=='8765'||u.username||u.password||a.length!==4||!a.every(n=>Number.isInteger(n)&&n>=0&&n<=255)||!(a[0]===10||a[0]===192&&a[1]===168||a[0]===172&&a[1]>=16&&a[1]<=31))throw Error('Pair gateway first.');return 'http://'+u.hostname+':8766';}
+async function request(url,body){const c=new AbortController(),t=setTimeout(()=>c.abort(),5000);try{const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'text/plain'}:{},body,cache:'no-store',signal:c.signal});if(!r.ok)throw Error('Avatar link unavailable');return await r.json();}finally{clearTimeout(t);}}
+async function handshake(){
+ const url=base(),raw=unb64(key);if(raw.length!==16)throw Error('Invalid pairing code');
+ const source=await crypto.subtle.importKey('raw',raw,'HKDF',false,['deriveKey']);
+ const derive=(kind,usage)=>crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:enc.encode('nexus-avatar-v1'),info:enc.encode(kind)},source,{name:'AES-GCM',length:256},false,[usage]);
+ const req=await derive('request','encrypt'),res=await derive('response','decrypt'),challenge=await request(url+'/auto/challenge');return {url,req,res,epoch:challenge.epoch};
 }
-async function request(path,method='GET',auth=false){
- const controller=typeof AbortController==='function'?new AbortController():null;
- const t=setTimeout(()=>{if(controller)controller.abort();},35000);
- try {return await fetch(api+path,{method,headers:auth?{'x-lab-code':access}:{},cache:'no-store',signal:controller?controller.signal:undefined});}
- finally{clearTimeout(t);}
+async function rpc(op,id){
+ if(!session)session=await handshake();
+ const s=session,iv=crypto.getRandomValues(new Uint8Array(12)),q={epoch:s.epoch,ts:Date.now()/1000,op,id};
+ const raw=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode('avatar-request')},s.req,enc.encode(JSON.stringify(q)));
+ const p=await request(s.url+'/auto/rpc',JSON.stringify({iv:b64(iv),data:b64(new Uint8Array(raw))}));
+ const r=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(p.iv),additionalData:enc.encode('avatar-response')},s.res,unb64(p.data))));
+ if(r.request!==b64(iv)||!r.ok)throw Error('Avatar request rejected');return r;
 }
-function hideDialog(){if(dialog.open){if(dialog.close)dialog.close();else dialog.removeAttribute('open');}}
-async function close(reason='Session stopped',show=false){
- ++serial;clearTimeout(timer);clearTimeout(finish);phase='idle';const old=active;active=null;access='';code.value='';
- visual.classList.remove('avatar-live');video.srcObject=null;audio.srcObject=null;msg(reason);ui();button.textContent='Avatar Test';
- if(!show)hideDialog();else if(!dialog.open){if(dialog.showModal)dialog.showModal();else dialog.setAttribute('open','');}
- if(old){try{await old.stop();}catch(e){}}
+function label(t){link.textContent=t;msg.textContent=t;}
+function clear(){
+ ++gen;clearTimeout(hard);clearTimeout(finish);const old=client;client=null;job='';phase='idle';visual.classList.remove('avatar-live');vid.srcObject=null;aud.srcObject=null;
+ if(old)try{Promise.resolve(old.stop()).catch(()=>{});}catch(e){}
 }
-button.onclick=()=>{
- if(phase!=='idle'){close();return;}
- try{api=base();msg('Enter the lab access code.');ui();if(dialog.showModal)dialog.showModal();else dialog.setAttribute('open','');code.focus();}catch(e){msg(e.message);if(dialog.showModal)dialog.showModal();else dialog.setAttribute('open','');}
-};
-connect.onclick=async()=>{
- if(phase!=='idle'||hidden())return;
- if(!/^[a-f0-9]{10}$/i.test(code.value.trim())){msg('Enter the 10-character code from HA App logs.');return;}
- const seq=++serial;access=code.value.trim();phase='connecting';ui();msg('Preparing voice and connecting…');timer=setTimeout(()=>{if(seq===serial)close('Session timed out.',true);},65000);
+async function end(ok){const id=job;clear();if(id&&session&&!hidden())try{await rpc(ok?'done':'fail',id);}catch(e){}}
+async function connect(id){
+ const seq=++gen;job=id;phase='connecting';hard=setTimeout(()=>{if(seq===gen)end(false);},60000);
  try{
-  const r=await request('/api/token','POST',true);const d=await r.json();if(seq!==serial)return;
-  if(!r.ok)throw Error(d.error||'Token failed.');
-  const c=new SimliClient(d.session_token,video,audio,null,LogLevel.ERROR);active=c;
-  c.on('stop',()=>{if(seq===serial)close('Session ended.');});
-  c.on('error',()=>{if(seq===serial)close('Avatar error.',true);});
-  c.on('speaking',()=>{if(seq===serial&&phase==='speaking')spoken=true;});
-  c.on('silent',()=>{if(seq===serial&&phase==='speaking'&&spoken&&sent){clearTimeout(finish);finish=setTimeout(()=>{if(seq===serial)close('Sample complete.');},1200);}});
-  await Promise.race([c.start(),sleep(18000).then(()=>{throw Error('Avatar connection timed out.');})]);
-  if(seq!==serial)return;phase='ready';visual.classList.add('avatar-live');msg('Connected. Select Play sample.');ui();speak.focus();
-  finish=setTimeout(()=>{if(seq===serial)close('No sample requested.');},10000);
- }catch(e){if(seq===serial)close(e.message||'Avatar unavailable.',true);}
-};
-speak.onclick=async()=>{
- if(phase!=='ready'||!active||hidden())return;
- const seq=serial,c=active;clearTimeout(finish);phase='speaking';spoken=false;sent=false;ui();
+  const r=await rpc('claim',id);if(seq!==gen)return;const c=new SimliClient(r.token,vid,aud,null,LogLevel.ERROR);client=c;
+  c.on('error',()=>{if(seq===gen)end(false);});c.on('stop',()=>{if(seq===gen)end(false);});
+  c.on('speaking',()=>{if(seq===gen)heard=true;});c.on('silent',()=>{if(seq===gen&&heard&&sent){clearTimeout(finish);finish=setTimeout(()=>{if(seq===gen)end(true);},1200);}});
+  await Promise.race([c.start(),sleep(13000).then(()=>{throw Error('connect timeout');})]);
+  if(seq!==gen||hidden())return;
+  // Verify audio can start without a deliberate Play click before asking HA to commit.
+  aud.muted=false;await Promise.race([aud.play(),sleep(3000).then(()=>{throw Error("audio not ready");})]);if(seq!==gen)return;
+  await rpc('ready',id);if(seq===gen)phase='ready';
+ }catch(e){if(seq===gen)await end(false);}
+}
+async function speak(id){
+ const seq=gen,c=client;phase='speaking';heard=false;sent=false;
  try{
-  audio.muted=false;await audio.play();if(seq!==serial)return;
-  hideDialog();button.textContent='Stop Avatar';button.focus();document.body.classList.remove('dim');
-  const r=await request('/api/sample','GET',true);if(!r.ok)throw Error('Sample unavailable.');
-  const bytes=new Uint8Array(await r.arrayBuffer());if(seq!==serial)return;
-  for(let i=0;i<bytes.length;i+=6000){if(seq!==serial)return;c.sendAudioData(bytes.slice(i,i+6000));await sleep(175);}
-  if(seq!==serial)return;sent=true;finish=setTimeout(()=>{if(seq===serial)close('Sample complete.');},6000);
- }catch(e){if(seq===serial)close(e.message||'Playback failed.',true);}
-};
-stop.onclick=()=>close();
-dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
-dialog.addEventListener('keydown',e=>{const k=e.key||({461:'Back',27:'Escape',37:'ArrowLeft',39:'ArrowRight',38:'ArrowUp',40:'ArrowDown'}[e.keyCode]);if(k==='Back'||k==='Escape'){e.preventDefault();close();return;}if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(k)&&(document.activeElement!==code||k==='ArrowDown'||k==='ArrowUp')){const a=[code,connect,speak,stop].filter(el=>!el.disabled),i=a.indexOf(document.activeElement);e.preventDefault();a[Math.max(0,Math.min(a.length-1,i+(['ArrowDown','ArrowRight'].includes(k)?1:-1)))].focus();}});
-for(const ev of ['visibilitychange','webkitvisibilitychange'])document.addEventListener(ev,()=>{if(hidden()&&phase!=='idle')close();});
-window.addEventListener('pagehide',()=>{if(phase!=='idle')close();});
-for(const el of [...document.querySelectorAll('.tile'),$('lgOrig'),$('setup')])el.addEventListener('click',()=>{if(phase!=='idle')close();},true);
-setInterval(async()=>{if(phase==='idle'||polling)return;const seq=serial;polling=true;try{const r=await request('/api/status');const d=await r.json();if(seq===serial&&(!r.ok||!d.eligible))close('Command Center is no longer eligible.');}catch(e){if(seq===serial)close('Eligibility lost.');}finally{polling=false;}},1000);
-ui();
+  const r=await rpc('take',id);if(seq!==gen||hidden())return;
+  const pcm=unb64(r.pcm);visual.classList.add('avatar-live');document.body.classList.remove('dim');
+  for(let i=0;i<pcm.length;i+=6000){if(seq!==gen)return;c.sendAudioData(pcm.slice(i,i+6000));await sleep(175);}
+  if(seq===gen){sent=true;finish=setTimeout(()=>{if(seq===gen)end(true);},6500);}
+ }catch(e){if(seq===gen)await end(false);}
+}
+async function poll(){
+ if(hidden()||!key||busy||Date.now()<openRetry)return;
+ busy=true;const g=gen;try{
+  const r=await rpc('poll');if(g!==gen)return;label('Avatar Linked');
+  if(r.phase==='prepared'&&phase==='idle'){// connect asynchronously so heartbeat continues during WebRTC handshake
+    connect(r.id);
+  }else if(r.phase==='committed'&&phase==='ready'&&job===r.id){speak(r.id);}
+  else if(r.phase==='idle'&&phase!=='idle'){clear();}
+ }catch(e){session=null;clear();label('Avatar Offline');openRetry=Date.now()+3500;}finally{busy=false;}
+}
+function closeDialog(){keybox.value='';if(dlg.close)dlg.close();else dlg.removeAttribute('open');link.focus();}
+link.onclick=()=>{if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');msg.textContent=key?'Avatar key saved.':'Enter pairing code from HA logs.';keybox.focus();};
+$('avatarConnect').onclick=async()=>{try{const v=keybox.value.trim();if(unb64(v).length!==16)throw Error('Enter the 22-character code.');clear();session=null;key=v;openRetry=0;await rpc('poll');localStorage.setItem('nexus-avatar-pair',key);label('Avatar Linked');closeDialog();}catch(e){key='';session=null;msg.textContent=e.message;label('Avatar Link');}};
+$('avatarSpeak').onclick=()=>{clear();key='';session=null;localStorage.removeItem('nexus-avatar-pair');label('Avatar Link');closeDialog();};
+$('avatarStop').onclick=closeDialog;dlg.addEventListener('cancel',e=>{e.preventDefault();closeDialog();});
+dlg.addEventListener('keydown',e=>{let k=e.key||({38:'ArrowUp',40:'ArrowDown',461:'Back'}[e.keyCode]);if(k==='Back'||k==='Escape'){e.preventDefault();closeDialog();}else if(['ArrowUp','ArrowDown'].includes(k)){const a=[keybox,$('avatarConnect'),$('avatarSpeak'),$('avatarStop')];e.preventDefault();a[Math.max(0,Math.min(3,a.indexOf(document.activeElement)+(k==='ArrowDown'?1:-1)))].focus();}});
+for(const ev of ['visibilitychange','webkitvisibilitychange'])document.addEventListener(ev,()=>{if(hidden()){clear();session=null;}else poll();});
+window.addEventListener('pagehide',()=>{clear();session=null;});
+for(const el of [...document.querySelectorAll('.tile'),$('lgOrig'),$('setup')])el.addEventListener('click',()=>{if(phase!=='idle')end(false);},true);
+setInterval(poll,1500);poll();
