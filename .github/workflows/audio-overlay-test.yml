@@ -1,7 +1,7 @@
 name: Build isolated audio-overlay test prerelease
 on:
   push:
-    branches: [experimental/audio-overlay-v0.3]
+    branches: [experimental/audio-overlay-v0.4]
     paths: ['.github/workflows/audio-overlay-test.yml', 'audio-overlay/**']
 permissions:
   contents: write
@@ -14,8 +14,8 @@ jobs:
         run: |
           set -euo pipefail
           id=com.nexus.audiooverlay.test
-          version=0.3.0
-          python3 -c 'import json; p=json.load(open("audio-overlay/appinfo.json")); assert p["id"]=="com.nexus.audiooverlay.test" and p["version"]=="0.3.0"'
+          version=0.4.0
+          python3 -c 'import json; p=json.load(open("audio-overlay/appinfo.json")); assert p["id"]=="com.nexus.audiooverlay.test" and p["version"]=="0.4.0"'
           python3 -c 'from pathlib import Path; s=Path("audio-overlay/index.html").read_text().split("<script>",1)[1].split("</script>",1)[0]; Path("/tmp/overlay.js").write_text(s)'
           node --check /tmp/overlay.js
           mkdir -p dist
@@ -36,4 +36,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create audio-overlay-v0.3.0 dist/com.nexus.audiooverlay.test_0.3.0_all.ipk --target "$GITHUB_SHA" --prerelease --latest=false --title "NEXUS Audio Overlay Test 0.3.0" --notes "Experimental simulated alert app, not an emergency notification system. Separate app ID; no production app changes or connection details."
+          gh release create audio-overlay-v0.4.0 dist/com.nexus.audiooverlay.test_0.4.0_all.ipk --target "$GITHUB_SHA" --prerelease --latest=false --title "NEXUS Audio Overlay Test 0.4.0" --notes "Experimental simulated alert app, not an emergency notification system. Separate app ID; no production app changes or connection details."
