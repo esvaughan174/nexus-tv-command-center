@@ -1,5 +1,5 @@
 name: NEXUS Local TV Gateway
-version: "0.1.0"
+version: "0.1.1"
 slug: nexus_tv_gateway
 description: Dedicated local encrypted TV status and entertainment gateway
 url: https://github.com/esvaughan174/nexus-tv-command-center
