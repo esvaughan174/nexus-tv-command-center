@@ -1,0 +1,31 @@
+name: Build Command Center avatar pilot
+on:
+  push:
+    branches: [experimental/avatar-pilot-v0.5.4]
+    paths: [app/appinfo.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm ci
+          npm run build
+          node --check app/app.js
+          node --check app/avatar.bundle.js
+          mkdir -p app/licenses
+          cp node_modules/simli-client/LICENSE app/licenses/simli-client.txt
+          find node_modules -maxdepth 2 -iname 'LICENSE*' -type f | while read -r f; do d="$(basename "$(dirname "$f")")"; cp "$f" "app/licenses/$d.txt"; done
+          bash tools/package.sh app dist
+          ar t dist/*.ipk
+      - name: Publish isolated prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "avatar-pilot-v0.5.4" dist/*.ipk --target "$GITHUB_SHA" --prerelease --title "NEXUS Command Center Avatar Pilot 0.5.4" --notes "Manual embedded-avatar compatibility pilot only. Requires local HA Simli lab 0.1.1. No changes to voice routing. Do not auto-install."
