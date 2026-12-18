@@ -1,0 +1,27 @@
+name: NEXUS Emergency Audio Dispatcher
+version: "0.1.0"
+slug: nexus_emergency_audio
+description: Supplemental, state-verified TV alert tone and voice dispatch
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: manual
+init: false
+homeassistant_api: true
+options:
+  enable_real: false
+  ha_url: "http://homeassistant.local:8123"
+  tv_entity: ""
+  tts_entity: ""
+  alerts: []
+schema:
+  enable_real: bool
+  ha_url: str
+  tv_entity: str
+  tts_entity: str
+  alerts:
+    - key: str
+      entity: str
+      kind: list(smoke|co|water)
+      location: str
