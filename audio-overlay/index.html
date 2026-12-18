@@ -7,11 +7,26 @@ h1{color:#ff6575;font-size:42px;margin:0 0 12px}p{font-size:26px;margin:8px 0}#s
 <audio id="tone" preload="auto"></audio><script>
 (function(){
 "use strict";
+// Passive webOS window behavior informed by the MIT-licensed HA PIP project
+// (iDaddyCz/ha-lg-webos-pip). Private APIs require physical TV validation.
+var sys=window.webOSSystem||window.PalmSystem||null,reassert=[];
+function passive(){
+  reassert.forEach(clearTimeout);reassert=[];
+  function setPassive(){
+    if(!sys)return;
+    try{if(sys.setWindowProperty){sys.setWindowProperty("_WEBOS_WINDOW_TYPE","_WEBOS_WINDOW_TYPE_FLOATING");sys.setWindowProperty("needFocus","false")}}catch(e){}
+    try{if(sys.setInputRegion)sys.setInputRegion([{x:0,y:0,width:0,height:0}])}catch(e){}
+    try{if(sys.keepAlive)sys.keepAlive(true)}catch(e){}
+  }
+  setPassive();[75,350,1100].forEach(function(ms){reassert.push(setTimeout(setPassive,ms))});
+}
+function parse(raw){if(!raw)return {};if(typeof raw==="object")return raw;try{return JSON.parse(raw)}catch(e){return {}}}
+passive();
 var panel=document.getElementById("alert"),a=document.getElementById("tone"),status=document.getElementById("status");
 var timer=null,stageTimer=null,finishTimer=null,activeId=null,stage="idle",pendingVoice=null,expectVoice=false,voiceFailed=false,errors=0,generation=0;
 function valid(u){return typeof u==="string"&&/^https?:\/\//i.test(u)}
 function stopAudio(){generation++;a.onended=a.onerror=a.onplaying=null;a.pause();a.removeAttribute("src");a.load();clearTimeout(stageTimer)}
-function hide(){stopAudio();clearTimeout(timer);clearTimeout(finishTimer);panel.style.display="none";activeId=null;stage="idle";pendingVoice=null;expectVoice=false;try{window.close()}catch(e){}}
+function hide(){stopAudio();clearTimeout(timer);clearTimeout(finishTimer);panel.style.display="none";activeId=null;stage="idle";pendingVoice=null;expectVoice=false;passive()}
 function finish(){stopAudio();stage="done";status.textContent=errors?"Test finished with an audio issue":"Audio test completed";finishTimer=setTimeout(hide,2500)}
 function play(url,label,limit,callback){
 var serial=++generation,settled=false;status.textContent="Loading "+label+"…";
@@ -31,7 +46,7 @@ stage="waiting";status.textContent="Alert tone complete — waiting for NEXUS vo
 stageTimer=setTimeout(function(){errors++;finish()},18000)
 }
 function launch(p){
-p=p||{};if(p.close){hide();return}if(p.standby)return;
+p=parse(p);passive();if(p.close){hide();return}if(p.standby)return;
 if(p.phase==="voice"){
 if(!activeId||p.alert_id!==activeId||stage==="voice"||stage==="done")return;
 if(valid(p.voice_url)){pendingVoice=p.voice_url;if(stage==="waiting"){clearTimeout(stageTimer);playVoice()}}
@@ -43,10 +58,9 @@ activeId=typeof p.alert_id==="string"&&p.alert_id?p.alert_id:"legacy";
 expectVoice=p.await_voice===true;voiceFailed=false;errors=0;pendingVoice=valid(p.voice_url)?p.voice_url:null;
 panel.style.display="block";stage="tone";timer=setTimeout(hide,45000);play(p.audio_url,"alert tone",12000,afterTone);
 }
-function start(e){launch(e.detail||{})}
+function start(e){launch(e.detail||(sys&&sys.launchParams))}
 document.addEventListener("webOSLaunch",start);
 document.addEventListener("webOSRelaunch",start);
-document.addEventListener("keydown",function(e){if(e.keyCode===461||e.keyCode===27)hide()});
-setTimeout(function(){if(!activeId){try{var raw=window.PalmSystem&&window.PalmSystem.launchParams;var p=raw?JSON.parse(raw):{};if(p.audio_url)launch(p)}catch(e){}}},500);
+launch(sys&&sys.launchParams);
 })();
 </script></body></html>
