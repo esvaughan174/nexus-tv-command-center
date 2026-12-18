@@ -7,23 +7,32 @@ h1{color:#ff6575;font-size:42px;margin:0 0 12px}p{font-size:26px;margin:8px 0}#s
 <audio id="tone" preload="auto"></audio><script>
 (function(){
 "use strict";
-var panel=document.getElementById("alert"),a=document.getElementById("tone"),status=document.getElementById("status"),timer=null,started=false;
-function hide(){a.pause();a.removeAttribute("src");a.load();panel.style.display="none";clearTimeout(timer);started=false;try{window.close()}catch(e){}}
+var panel=document.getElementById("alert"),a=document.getElementById("tone"),status=document.getElementById("status"),timer=null,finishTimer=null,started=false,queue=[],index=0,generation=0,failures=0;
+function valid(u){return typeof u==="string"&&/^https?:\/\//i.test(u)}
+function hide(){generation++;a.onended=a.onerror=a.onplaying=null;a.pause();a.removeAttribute("src");a.load();panel.style.display="none";clearTimeout(timer);clearTimeout(finishTimer);started=false;try{window.close()}catch(e){}}
+function next(){
+if(index>=queue.length){status.textContent=failures?"Test finished with an audio error":"Audio test completed";finishTimer=setTimeout(hide,2500);return}
+var item=queue[index++],serial=++generation,settled=false;
+status.textContent="Loading "+item.label+"…";
+function done(error){if(settled||serial!==generation)return;settled=true;if(error){failures++;status.textContent=item.label+" failed: "+error}next()}
+a.onplaying=function(){if(serial===generation)status.textContent="Playing "+item.label};
+a.onended=function(){done(null)};
+a.onerror=function(){done(a.error?a.error.code:"unknown")};
+a.src=item.url;
+try{var promise=a.play();if(promise&&promise.catch)promise.catch(function(e){done(e.name)})}catch(e){done(e.name)}
+}
 function launch(p){
-p=p||{};if(p.close){hide();return}if(p.standby)return;
-if(started)return;started=true;panel.style.display="block";timer=setTimeout(hide,20000);
-if(typeof p.audio_url!=="string"||!/^https?:\/\//i.test(p.audio_url)){status.textContent="No valid test audio URL";return;}
-status.textContent="Loading local alert tone…";
-a.onplaying=function(){status.textContent="Playing alert tone"};
-a.onended=function(){status.textContent="Alert tone completed"};
-a.onerror=function(){status.textContent="Audio error "+(a.error?a.error.code:"unknown")};
-a.src=p.audio_url;
-try{var promise=a.play();if(promise&&promise.catch)promise.catch(function(e){status.textContent="Playback rejected: "+e.name})}catch(e){status.textContent="Playback error: "+e.name}
+p=p||{};if(p.close){hide();return}if(p.standby||started)return;
+queue=[];index=0;failures=0;
+if(valid(p.audio_url))queue.push({url:p.audio_url,label:"alert tone"});
+if(valid(p.voice_url))queue.push({url:p.voice_url,label:"NEXUS voice"});
+if(!queue.length)return;
+started=true;panel.style.display="block";timer=setTimeout(hide,45000);next();
 }
 function start(e){launch(e.detail||{})}
 document.addEventListener("webOSLaunch",start);
 document.addEventListener("webOSRelaunch",start);
 document.addEventListener("keydown",function(e){if(e.keyCode===461||e.keyCode===27)hide()});
-setTimeout(function(){if(!started){try{var raw=window.PalmSystem&&window.PalmSystem.launchParams;var p=raw?JSON.parse(raw):{};if(p.audio_url)launch(p)}catch(e){}}},500);
+setTimeout(function(){if(!started){try{var raw=window.PalmSystem&&window.PalmSystem.launchParams;var p=raw?JSON.parse(raw):{};if(p.audio_url||p.voice_url)launch(p)}catch(e){}}},500);
 })();
 </script></body></html>
