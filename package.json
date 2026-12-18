@@ -1,0 +1,19 @@
+{
+  "name": "nexus-simli-avatar-lab",
+  "version": "0.1.0",
+  "description": "",
+  "scripts": {
+    "build": "esbuild app/avatar-source.js --bundle --platform=browser --target=chrome79 --outfile=app/avatar.bundle.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "simli-client": "3.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "private": "true"
+}
