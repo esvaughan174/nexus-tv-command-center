@@ -1,12 +1,17 @@
 {
   "id": "com.nexus.audiooverlay.test",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "vendor": "NEXUS",
   "type": "web",
   "main": "index.html",
   "title": "NEXUS Audio Test",
   "icon": "icon.png",
   "resolution": "1920x1080",
-  "defaultWindowType": "overlay",
-  "transparent": true
+  "defaultWindowType": "card",
+  "transparent": true,
+  "handlesRelaunch": true,
+  "noSplashOnLaunch": true,
+  "spinnerOnLaunch": false,
+  "disableBackHistoryAPI": true,
+  "requiredACG": []
 }
