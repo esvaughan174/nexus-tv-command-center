@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>NEXUS Audio Overlay Test</title><style>
+html,body{background:transparent!important;margin:0;width:100%;height:100%;overflow:hidden;font-family:Arial,sans-serif;color:#fff}
+#alert{display:none;position:absolute;right:3%;bottom:5%;width:55%;box-sizing:border-box;background:#210b10;border:4px solid #ff4056;border-radius:16px;padding:30px;box-shadow:0 0 30px #000}
+h1{color:#ff6575;font-size:42px;margin:0 0 12px}p{font-size:26px;margin:8px 0}#status{font-size:20px;color:#eee}
+</style></head><body><section id="alert"><h1>NEXUS — AUDIO TEST</h1><p>Simulated emergency notification</p><p id="status">Waiting for a test audio URL</p><p>This is a test only.</p></section>
+<audio id="tone" preload="auto"></audio><script>
+(function(){
+"use strict";
+var panel=document.getElementById("alert"),a=document.getElementById("tone"),status=document.getElementById("status"),timer=null,started=false;
+function hide(){a.pause();a.removeAttribute("src");a.load();panel.style.display="none";clearTimeout(timer);started=false;try{window.close()}catch(e){}}
+function launch(p){
+p=p||{};if(p.close){hide();return}if(p.standby)return;
+if(started)return;started=true;panel.style.display="block";timer=setTimeout(hide,20000);
+if(typeof p.audio_url!=="string"||!/^https?:\/\//i.test(p.audio_url)){status.textContent="No valid test audio URL";return;}
+status.textContent="Loading local alert tone…";
+a.onplaying=function(){status.textContent="Playing alert tone"};
+a.onended=function(){status.textContent="Alert tone completed"};
+a.onerror=function(){status.textContent="Audio error "+(a.error?a.error.code:"unknown")};
+a.src=p.audio_url;
+try{var promise=a.play();if(promise&&promise.catch)promise.catch(function(e){status.textContent="Playback rejected: "+e.name})}catch(e){status.textContent="Playback error: "+e.name}
+}
+function start(e){launch(e.detail||{})}
+document.addEventListener("webOSLaunch",start);
+document.addEventListener("webOSRelaunch",start);
+document.addEventListener("keydown",function(e){if(e.keyCode===461||e.keyCode===27)hide()});
+setTimeout(function(){if(!started){try{var raw=window.PalmSystem&&window.PalmSystem.launchParams;var p=raw?JSON.parse(raw):{};if(p.audio_url)launch(p)}catch(e){}}},500);
+})();
+</script></body></html>
