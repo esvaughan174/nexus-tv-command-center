@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 ALIASES = ("tv","voice","inside","weather","washerPower","dryerPower","washerStatus","dryerStatus","washerActive","dryerActive","frontCamera","backCamera")
+ORIGINAL_HOME = "input_boolean.nexus_tv_original_home"
 SOURCES = frozenset(("Live TV","Peacock","Paramount+","Netflix","Prime Video","Pluto TV","Hulu","Chromecast"))
 ATTRS = {"tv": ("source","source_list"), "inside": ("unit_of_measurement",), "weather": ("temperature","temperature_unit")}
 SALT = b"nexus-tv-gateway-v1"
@@ -56,15 +57,29 @@ class Gateway:
         return result
     def perform(self, req):
         if req.get("op")=="status": return {"ok":True,"states":self.snapshot()}
-        if req.get("op")!="launch" or req.get("source") not in SOURCES: return {"ok":False,"error":"Operation not allowed"}
+        op=req.get("op")
+        if op not in ("launch","original_home") or (op=="launch" and req.get("source") not in SOURCES) or (op=="original_home" and "source" in req):
+            return {"ok":False,"error":"Operation not allowed"}
         tv=self.mapping.get("tv","")
         if not tv.startswith("media_player."): return {"ok":False,"error":"TV not configured"}
         now=time.monotonic()
         if now-self.last_launch<2: return {"ok":False,"error":"Launch rate limited"}
         self.last_launch=now
         state=self.api("/states/"+tv)
+        if state.get("state") not in ("on","idle","playing","paused","buffering"):
+            return {"ok":False,"error":"TV unavailable"}
+        if op=="original_home":
+            if state.get("attributes",{}).get("app_id")!="com.nexus.commandcenter":
+                return {"ok":False,"error":"NEXUS must be foreground"}
+            # Set and confirm the persistent HA bypass BEFORE sending HOME.
+            # If the bypass cannot be confirmed, never send HOME.
+            self.api("/services/input_boolean/turn_on",{"entity_id":ORIGINAL_HOME})
+            if self.api("/states/"+ORIGINAL_HOME).get("state")!="on":
+                return {"ok":False,"error":"Original Home bypass not confirmed"}
+            self.api("/services/webostv/button",{"entity_id":tv,"button":"HOME"})
+            return {"ok":True}
         src=state.get("attributes",{}).get("source_list",[])
-        if state.get("state") not in ("on","idle","playing","paused","buffering") or req["source"] not in src:
+        if req["source"] not in src:
             return {"ok":False,"error":"TV or selected source unavailable"}
         self.api("/services/media_player/select_source",{"entity_id":tv,"source":req["source"]})
         return {"ok":True}
