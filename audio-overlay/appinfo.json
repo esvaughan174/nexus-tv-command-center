@@ -1,0 +1,12 @@
+{
+  "id": "com.nexus.audiooverlay.test",
+  "version": "0.1.0",
+  "vendor": "NEXUS",
+  "type": "web",
+  "main": "index.html",
+  "title": "NEXUS Audio Test",
+  "icon": "icon.png",
+  "resolution": "1920x1080",
+  "defaultWindowType": "overlay",
+  "transparent": true
+}
