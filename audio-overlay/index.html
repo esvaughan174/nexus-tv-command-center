@@ -3,8 +3,8 @@
 html,body{background:transparent!important;margin:0;width:100%;height:100%;overflow:hidden;font-family:Arial,sans-serif;color:#fff}
 #alert{display:none;position:absolute;right:3%;bottom:5%;width:55%;box-sizing:border-box;background:#210b10;border:4px solid #ff4056;border-radius:16px;padding:30px;box-shadow:0 0 30px #000}
 h1{color:#ff6575;font-size:42px;margin:0 0 12px}p{font-size:26px;margin:8px 0}#status{font-size:20px;color:#eee}
-</style></head><body><section id="alert"><h1>NEXUS — AUDIO TEST</h1><p>Simulated emergency notification</p><p id="status">Waiting for a test audio URL</p><p>This is a test only.</p></section>
-<audio id="tone" preload="auto"></audio><script>
+</style></head><body><section id="alert"><h1>NEXUS — AUDIO TEST</h1><p>Simulated emergency notification</p><p id="status">Waiting for a test audio URL</p><p id="diag" style="font-size:18px;color:#ffd6d6"></p><p>This is a test only.</p></section>
+<script>
 (function(){
 "use strict";
 // Passive webOS window behavior informed by the MIT-licensed HA PIP project
@@ -22,21 +22,41 @@ function passive(){
 }
 function parse(raw){if(!raw)return {};if(typeof raw==="object")return raw;try{return JSON.parse(raw)}catch(e){return {}}}
 passive();
-var panel=document.getElementById("alert"),a=document.getElementById("tone"),status=document.getElementById("status");
+var panel=document.getElementById("alert"),status=document.getElementById("status"),diag=document.getElementById("diag"),ctx=null,source=null,req=null;
 var timer=null,stageTimer=null,finishTimer=null,activeId=null,stage="idle",pendingVoice=null,expectVoice=false,voiceFailed=false,errors=0,generation=0;
 function valid(u){return typeof u==="string"&&/^https?:\/\//i.test(u)}
-function stopAudio(){generation++;a.onended=a.onerror=a.onplaying=null;a.pause();a.removeAttribute("src");a.load();clearTimeout(stageTimer)}
-function hide(){stopAudio();clearTimeout(timer);clearTimeout(finishTimer);panel.style.display="none";activeId=null;stage="idle";pendingVoice=null;expectVoice=false;passive()}
-function finish(){stopAudio();stage="done";status.textContent=errors?"Test finished with an audio issue":"Audio test completed";finishTimer=setTimeout(hide,2500)}
+function stopAudio(){
+generation++;clearTimeout(stageTimer);
+if(req){var r=req;req=null;try{r.abort()}catch(e){}}
+if(source){var s=source;source=null;s.onended=null;try{s.stop()}catch(e){}try{s.disconnect()}catch(e){}}
+}
+function hide(){stopAudio();clearTimeout(timer);clearTimeout(finishTimer);panel.style.display="none";activeId=null;stage="idle";pendingVoice=null;expectVoice=false;if(ctx&&ctx.state==="running"){try{ctx.suspend().catch(function(){})}catch(e){}}passive()}
+function finish(){stopAudio();stage="done";status.textContent=errors?"Test finished with an audio issue":"Audio test completed";finishTimer=setTimeout(hide,5000)}
+function context(){
+if(!ctx){var C=window.AudioContext||window.webkitAudioContext;if(!C)throw new Error("Web Audio unsupported");ctx=new C()}
+return ctx;
+}
 function play(url,label,limit,callback){
-var serial=++generation,settled=false;status.textContent="Loading "+label+"…";
-function done(error){if(settled||serial!==generation)return;settled=true;clearTimeout(stageTimer);if(error)errors++;stopAudio();callback(error)}
-a.onplaying=function(){if(serial===generation)status.textContent="Playing "+label};
-a.onended=function(){done(null)};
-a.onerror=function(){done(a.error?"code "+a.error.code:"unknown")};
-stageTimer=setTimeout(function(){done("timeout")},limit);
-a.src=url;
-try{var promise=a.play();if(promise&&promise.catch)promise.catch(function(e){done(e.name)})}catch(e){done(e.name)}
+var serial=++generation,settled=false;status.textContent="Preparing "+label+"…";
+function current(){return !settled&&serial===generation}
+function done(error){if(!current())return;settled=true;clearTimeout(stageTimer);if(error){errors++;diag.textContent=diag.textContent+" | "+label+": "+error}stopAudio();callback(error)}
+function output(buffer){if(!current())return;try{source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination);source.onended=function(){done(null)};status.textContent="Web Audio: "+label+" ("+ctx.state+")";source.start(0)}catch(e){done(e.name||"output failed")}}
+function requestFile(){
+if(!current())return;
+try{req=new XMLHttpRequest();req.open("GET",url,true);req.responseType="arraybuffer";req.timeout=6500;
+req.onload=function(){if(!current())return;var response=req.response,code=req.status;req=null;if(code<200||code>=300||!response){done("HTTP "+code);return}
+try{ctx.decodeAudioData(response,function(buf){output(buf)},function(){done("decode failed")})}catch(e){done("decode failed")}};
+req.onerror=function(){done("network/CORS error")};
+req.ontimeout=function(){done("network timeout")};req.send()}catch(e){done(e.name||"request failed")}
+}
+function beep(){
+if(!current())return;
+var rate=ctx.sampleRate,len=Math.floor(rate*0.75),buf=ctx.createBuffer(1,len,rate),samples=buf.getChannelData(0);
+for(var i=0;i<len;i++){var t=i/rate;var f=t<0.22?660:(t>0.32&&t<0.62?880:0);samples[i]=f?0.12*Math.sin(2*Math.PI*f*t)*Math.min(1,(t%0.32)*80):0}
+output(buf);
+}
+stageTimer=setTimeout(function(){done("timeout; context "+(ctx?ctx.state:"unavailable"))},limit);
+try{var c=context();var resume=c.state==="running"?Promise.resolve():c.resume();Promise.resolve(resume).then(function(){if(!current())return;if(c.state!=="running"){done("context "+c.state);return}if(url===null)beep();else requestFile()},function(e){done(e.name||"resume rejected")})}catch(e){done(e.message||e.name)}
 }
 function playVoice(){if(!pendingVoice)return;stage="voice";var url=pendingVoice;pendingVoice=null;play(url,"NEXUS voice",25000,finish)}
 function afterTone(){
@@ -56,7 +76,7 @@ return
 if(activeId||!valid(p.audio_url))return;
 activeId=typeof p.alert_id==="string"&&p.alert_id?p.alert_id:"legacy";
 expectVoice=p.await_voice===true;voiceFailed=false;errors=0;pendingVoice=valid(p.voice_url)?p.voice_url:null;
-panel.style.display="block";stage="tone";timer=setTimeout(hide,45000);play(p.audio_url,"alert tone",12000,afterTone);
+panel.style.display="block";diag.textContent="Web Audio diagnostic";stage="tone";timer=setTimeout(hide,45000);play(null,"two diagnostic beeps",4000,function(){play(p.audio_url,"original alert tone",12000,afterTone)});
 }
 function start(e){launch(e.detail||(sys&&sys.launchParams))}
 document.addEventListener("webOSLaunch",start);
