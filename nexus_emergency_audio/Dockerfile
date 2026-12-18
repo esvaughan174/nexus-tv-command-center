@@ -1,0 +1,5 @@
+FROM python:3.13-alpine
+WORKDIR /app
+RUN pip install --no-cache-dir 'aiohttp>=3.12,<4'
+COPY run.py /app/run.py
+CMD ["python", "-u", "/app/run.py"]
