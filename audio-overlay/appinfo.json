@@ -1,10 +1,10 @@
 {
   "id": "com.nexus.audiooverlay.test",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "vendor": "NEXUS",
   "type": "web",
   "main": "index.html",
-  "title": "NEXUS Audio Test",
+  "title": "NEXUS Emergency Overlay",
   "icon": "icon.png",
   "resolution": "1920x1080",
   "defaultWindowType": "card",
