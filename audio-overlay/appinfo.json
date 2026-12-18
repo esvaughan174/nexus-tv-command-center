@@ -1,6 +1,6 @@
 {
   "id": "com.nexus.audiooverlay.test",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "vendor": "NEXUS",
   "type": "web",
   "main": "index.html",
