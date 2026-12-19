@@ -1,5 +1,5 @@
 name: NEXUS Local TV Gateway
-version: "0.1.1"
+version: "0.1.2"
 slug: nexus_tv_gateway
 description: Dedicated local encrypted TV status and entertainment gateway
 url: https://github.com/esvaughan174/nexus-tv-command-center
@@ -31,6 +31,7 @@ options:
   dryerActive: ""
   frontCamera: ""
   backCamera: ""
+  safety_config: ""
 schema:
   tv_ip: str
   tv: str
@@ -45,3 +46,4 @@ schema:
   dryerActive: str
   frontCamera: str
   backCamera: str
+  safety_config: str
