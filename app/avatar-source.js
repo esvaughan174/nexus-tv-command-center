@@ -24,6 +24,7 @@ async function rpc(op,id){
 }
 function label(t){link.textContent=t;if(!dlg.open)msg.textContent=t;}
 function diagnostic(t){lastDiagnostic=t;console.info('[NEXUS avatar] '+t);if(dlg.open)msg.textContent=t;}
+function fastVoice(value){const accepted=['standby','idle','listening','processing','responding'];window.nexusFastVoice=accepted.includes(value)?{state:value,expires:Date.now()+3000}:null;document.dispatchEvent(new Event('nexus-fast-voice'));}
 function stage(value){window.nexusAvatarStage=value;document.body.classList.toggle('avatar-active',!!value);visual.classList.toggle('avatar-connecting',value==='CONNECTING');document.dispatchEvent(new Event('nexus-avatar-stage'));}
 function clear(){
  ++gen;clearTimeout(hard);clearTimeout(finish);hard=null;finish=null;heard=false;sent=false;const old=client;client=null;job='';phase='idle';visual.classList.add('avatar-cut');visual.classList.remove('avatar-live');vid.srcObject=null;aud.srcObject=null;stage('');
@@ -35,7 +36,7 @@ async function connect(id){
  try{
   const r=await rpc('claim',id);if(seq!==gen)return;const c=new SimliClient(r.token,vid,aud,null,LogLevel.ERROR);client=c;
   c.on('error',()=>{if(seq===gen)end(false,'Simli connection error');});c.on('stop',()=>{if(seq===gen)end(false,'Simli stopped');});
-  c.on('speaking',()=>{if(seq===gen&&phase==='speaking')heard=true;});c.on('silent',()=>{if(seq===gen&&phase==='speaking'&&heard&&sent){clearTimeout(finish);finish=setTimeout(()=>{if(seq===gen&&phase==='speaking')end(true);},1800);}});
+  c.on('speaking',()=>{if(seq===gen&&phase==='speaking')heard=true;});c.on('silent',()=>{if(seq===gen&&phase==='speaking'&&heard&&sent){clearTimeout(finish);finish=setTimeout(()=>{if(seq===gen&&phase==='speaking')end(true);},800);}});
   await Promise.race([c.start(),sleep(13000).then(()=>{throw Error('connect timeout');})]);
   if(seq!==gen||hidden())return;
   // Simli start() resolves on its first video-frame callback. Keep the video laid out while transparent, then verify a decoded frame and autoplay before exposing it.
@@ -57,21 +58,21 @@ async function speak(id){
 async function poll(){
  if(hidden()||!key||busy||Date.now()<openRetry)return;
  busy=true;const g=gen;try{
-  const r=await rpc('poll');if(g!==gen)return;label('Avatar Linked');
+  const r=await rpc('poll');if(g!==gen)return;fastVoice(r.voice_status);label('Avatar Linked');
   if(r.phase==='preparing'&&phase==='idle'){stage('CONNECTING');document.body.classList.remove('dim');}
   else if(r.phase==='prepared'&&phase==='idle'){// connect asynchronously so heartbeat continues during WebRTC handshake
     connect(r.id);
   }else if(r.phase==='committed'&&phase==='ready'&&job===r.id){speak(r.id);}
   else if(r.phase==='idle'&&(phase!=='idle'||window.nexusAvatarStage)){diagnostic('Server ended avatar session');clear();}
- }catch(e){diagnostic('Avatar link interrupted');session=null;clear();label('Avatar Offline');openRetry=Date.now()+3500;}finally{busy=false;}
+ }catch(e){diagnostic('Avatar link interrupted');session=null;fastVoice(null);clear();label('Avatar Offline');openRetry=Date.now()+3500;}finally{busy=false;}
 }
 function closeDialog(){keybox.value='';if(dlg.close)dlg.close();else dlg.removeAttribute('open');link.focus();}
 link.onclick=()=>{if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');msg.textContent=key?lastDiagnostic:'Enter pairing code from HA logs.';keybox.focus();};
 $('avatarConnect').onclick=async()=>{try{const v=keybox.value.trim();if(unb64(v).length!==16)throw Error('Enter the 22-character code.');clear();session=null;key=v;openRetry=0;await rpc('poll');localStorage.setItem('nexus-avatar-pair',key);label('Avatar Linked');closeDialog();}catch(e){key='';session=null;msg.textContent=e.message;label('Avatar Link');}};
-$('avatarSpeak').onclick=()=>{clear();key='';session=null;localStorage.removeItem('nexus-avatar-pair');label('Avatar Link');closeDialog();};
+$('avatarSpeak').onclick=()=>{fastVoice(null);clear();key='';session=null;localStorage.removeItem('nexus-avatar-pair');label('Avatar Link');closeDialog();};
 $('avatarStop').onclick=closeDialog;dlg.addEventListener('cancel',e=>{e.preventDefault();closeDialog();});
 dlg.addEventListener('keydown',e=>{let k=e.key||({38:'ArrowUp',40:'ArrowDown',461:'Back'}[e.keyCode]);if(k==='Back'||k==='Escape'){e.preventDefault();closeDialog();}else if(['ArrowUp','ArrowDown'].includes(k)){const a=[keybox,$('avatarConnect'),$('avatarSpeak'),$('avatarStop')];e.preventDefault();a[Math.max(0,Math.min(3,a.indexOf(document.activeElement)+(k==='ArrowDown'?1:-1)))].focus();}});
-for(const ev of ['visibilitychange','webkitvisibilitychange'])document.addEventListener(ev,()=>{if(hidden()){clear();session=null;}else poll();});
-window.addEventListener('pagehide',()=>{clear();session=null;});
+for(const ev of ['visibilitychange','webkitvisibilitychange'])document.addEventListener(ev,()=>{if(hidden()){fastVoice(null);clear();session=null;}else poll();});
+window.addEventListener('pagehide',()=>{fastVoice(null);clear();session=null;});
 for(const el of [...document.querySelectorAll('.tile'),$('lgOrig'),$('setup')])el.addEventListener('click',()=>{if(phase!=='idle')end(false);},true);
-setInterval(poll,1500);poll();
+setInterval(poll,1000);poll();
