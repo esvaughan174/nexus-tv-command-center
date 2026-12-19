@@ -1,7 +1,7 @@
-name: Build Command Center avatar pilot
+name: Build Command Center standby pilot
 on:
   push:
-    branches: [experimental/avatar-pilot-v0.5.9]
+    branches: [experimental/standby-pilot-v0.6.0]
     paths: [app/appinfo.json]
   workflow_dispatch:
 permissions:
@@ -18,6 +18,7 @@ jobs:
           npm ci
           npm run build
           node --check app/app.js
+          node tools/test-standby.cjs
           node --check app/avatar.bundle.js
           mkdir -p app/licenses
           cp node_modules/simli-client/LICENSE app/licenses/simli-client.txt
@@ -28,4 +29,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "avatar-pilot-v0.5.9" dist/*.ipk --target "$GITHUB_SHA" --prerelease --title "NEXUS Command Center Avatar Pilot 0.5.9" --notes "Read-only Safety Systems panel; preserves fast voice status and avatar. Requires updated local TV gateway for safety data. Requires local HA Simli lab 0.2.0. Do not auto-install."
+          gh release create "standby-pilot-v0.6.0" dist/*.ipk --target "$GITHUB_SHA" --prerelease --title "NEXUS Command Center Standby Pilot 0.6.0" --notes "Isolated app-local 15-minute standby with 30-second test toggle and wake on voice activity. LG native screen protection unchanged. Hardware test required. Preserve v0.5.9 and disable auto-update."
