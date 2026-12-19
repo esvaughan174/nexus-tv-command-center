@@ -1,6 +1,6 @@
 {
   "id": "com.nexus.commandcenter",
-  "version": "0.5.9",
+  "version": "0.6.0",
   "vendor": "NEXUS",
   "type": "web",
   "main": "index.html",
