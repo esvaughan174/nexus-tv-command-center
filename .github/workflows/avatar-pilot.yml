@@ -1,7 +1,7 @@
 name: Build Command Center avatar pilot
 on:
   push:
-    branches: [experimental/avatar-pilot-v0.5.5]
+    branches: [experimental/avatar-pilot-v0.5.6]
     paths: [app/appinfo.json]
   workflow_dispatch:
 permissions:
@@ -28,4 +28,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "avatar-pilot-v0.5.5" dist/*.ipk --target "$GITHUB_SHA" --prerelease --title "NEXUS Command Center Avatar Pilot 0.5.5" --notes "Manual automatic avatar handshake pilot only. Requires local HA Simli lab 0.2.0. No changes to voice routing. Do not auto-install."
+          gh release create "avatar-pilot-v0.5.6" dist/*.ipk --target "$GITHUB_SHA" --prerelease --title "NEXUS Command Center Avatar Pilot 0.5.6" --notes "Avatar handoff repair: per-session playback flag reset, commit-race protection and local diagnostics. Requires local HA Simli lab 0.2.0. Do not auto-install."
