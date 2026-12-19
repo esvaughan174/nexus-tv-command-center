@@ -24,29 +24,32 @@ async function rpc(op,id){
 }
 function label(t){link.textContent=t;if(!dlg.open)msg.textContent=t;}
 function diagnostic(t){lastDiagnostic=t;console.info('[NEXUS avatar] '+t);if(dlg.open)msg.textContent=t;}
+function stage(value){window.nexusAvatarStage=value;document.body.classList.toggle('avatar-active',!!value);visual.classList.toggle('avatar-connecting',value==='CONNECTING');document.dispatchEvent(new Event('nexus-avatar-stage'));}
 function clear(){
- ++gen;clearTimeout(hard);clearTimeout(finish);hard=null;finish=null;heard=false;sent=false;const old=client;client=null;job='';phase='idle';visual.classList.remove('avatar-live');vid.srcObject=null;aud.srcObject=null;
+ ++gen;clearTimeout(hard);clearTimeout(finish);hard=null;finish=null;heard=false;sent=false;const old=client;client=null;job='';phase='idle';visual.classList.add('avatar-cut');visual.classList.remove('avatar-live');vid.srcObject=null;aud.srcObject=null;stage('');
  if(old)try{Promise.resolve(old.stop()).catch(()=>{});}catch(e){}
 }
-async function end(ok,reason){const id=job;diagnostic(reason||(ok?'Speech finished':'Avatar stopped before completion'));clear();if(id&&session&&!hidden())try{await rpc(ok?'done':'fail',id);}catch(e){}}
+async function end(ok,reason){const id=job,seq=gen;if(!id)return;if(ok){if(phase!=='speaking')return;phase='finishing';clearTimeout(finish);diagnostic('Speech finished; returning to standby');visual.classList.remove('avatar-live');await sleep(350);if(seq!==gen)return;}else diagnostic(reason||'Avatar stopped before completion');clear();if(id&&session&&!hidden())try{await rpc(ok?'done':'fail',id);}catch(e){}}
 async function connect(id){
- const seq=++gen;clearTimeout(finish);finish=null;heard=false;sent=false;job=id;phase='connecting';diagnostic('Connecting to avatar');hard=setTimeout(()=>{if(seq===gen)end(false,'Session timeout');},60000);
+ const seq=++gen;clearTimeout(finish);finish=null;heard=false;sent=false;job=id;phase='connecting';stage('CONNECTING');visual.classList.remove('avatar-cut');document.body.classList.remove('dim');diagnostic('Connecting to avatar');hard=setTimeout(()=>{if(seq===gen)end(false,'Session timeout');},60000);
  try{
   const r=await rpc('claim',id);if(seq!==gen)return;const c=new SimliClient(r.token,vid,aud,null,LogLevel.ERROR);client=c;
   c.on('error',()=>{if(seq===gen)end(false,'Simli connection error');});c.on('stop',()=>{if(seq===gen)end(false,'Simli stopped');});
-  c.on('speaking',()=>{if(seq===gen&&phase==='speaking')heard=true;});c.on('silent',()=>{if(seq===gen&&phase==='speaking'&&heard&&sent){clearTimeout(finish);finish=setTimeout(()=>{if(seq===gen&&phase==='speaking')end(true);},1200);}});
+  c.on('speaking',()=>{if(seq===gen&&phase==='speaking')heard=true;});c.on('silent',()=>{if(seq===gen&&phase==='speaking'&&heard&&sent){clearTimeout(finish);finish=setTimeout(()=>{if(seq===gen&&phase==='speaking')end(true);},1800);}});
   await Promise.race([c.start(),sleep(13000).then(()=>{throw Error('connect timeout');})]);
   if(seq!==gen||hidden())return;
-  // Verify audio can start without a deliberate Play click before asking HA to commit.
-  aud.muted=false;await Promise.race([aud.play(),sleep(3000).then(()=>{throw Error("audio not ready");})]);if(seq!==gen)return;
-  phase='ready';diagnostic('Audio ready; waiting for HA commit');await rpc('ready',id);
+  // Simli start() resolves on its first video-frame callback. Keep the video laid out while transparent, then verify a decoded frame and autoplay before exposing it.
+  aud.muted=false;vid.muted=true;
+  await Promise.race([Promise.all([aud.play(),vid.play(),(async()=>{while(seq===gen&&(!vid.videoWidth||vid.readyState<2))await sleep(50);if(seq!==gen)throw Error('session cancelled');})()]),sleep(2200).then(()=>{throw Error('media not ready');})]);if(seq!==gen||hidden())return;
+  visual.classList.add('avatar-live');diagnostic('Video ready; fading in before speech');await sleep(350);if(seq!==gen||hidden())return;
+  phase='ready';diagnostic('Video visible and audio ready; waiting for HA commit');await rpc('ready',id);
  }catch(e){if(seq===gen)await end(false,'Avatar connection or readiness failed');}
 }
 async function speak(id){
- const seq=gen,c=client;clearTimeout(finish);finish=null;phase='speaking';heard=false;sent=false;diagnostic('HA committed; requesting speech audio');
+ const seq=gen,c=client;clearTimeout(finish);finish=null;phase='speaking';heard=false;sent=false;stage('RESPONDING');diagnostic('HA committed; requesting speech audio');
  try{
   const r=await rpc('take',id);if(seq!==gen||hidden())return;
-  const pcm=unb64(r.pcm);diagnostic('Speech audio received');visual.classList.add('avatar-live');document.body.classList.remove('dim');
+  const pcm=unb64(r.pcm);diagnostic('Speech audio received');document.body.classList.remove('dim');
   for(let i=0;i<pcm.length;i+=6000){if(seq!==gen)return;c.sendAudioData(pcm.slice(i,i+6000));await sleep(175);}
   if(seq===gen){sent=true;finish=setTimeout(()=>{if(seq===gen&&phase==='speaking')end(true);},6500);}
  }catch(e){if(seq===gen)await end(false,'Speech audio handoff failed');}
@@ -55,10 +58,11 @@ async function poll(){
  if(hidden()||!key||busy||Date.now()<openRetry)return;
  busy=true;const g=gen;try{
   const r=await rpc('poll');if(g!==gen)return;label('Avatar Linked');
-  if(r.phase==='prepared'&&phase==='idle'){// connect asynchronously so heartbeat continues during WebRTC handshake
+  if(r.phase==='preparing'&&phase==='idle'){stage('CONNECTING');document.body.classList.remove('dim');}
+  else if(r.phase==='prepared'&&phase==='idle'){// connect asynchronously so heartbeat continues during WebRTC handshake
     connect(r.id);
   }else if(r.phase==='committed'&&phase==='ready'&&job===r.id){speak(r.id);}
-  else if(r.phase==='idle'&&phase!=='idle'){diagnostic('Server ended avatar session');clear();}
+  else if(r.phase==='idle'&&(phase!=='idle'||window.nexusAvatarStage)){diagnostic('Server ended avatar session');clear();}
  }catch(e){diagnostic('Avatar link interrupted');session=null;clear();label('Avatar Offline');openRetry=Date.now()+3500;}finally{busy=false;}
 }
 function closeDialog(){keybox.value='';if(dlg.close)dlg.close();else dlg.removeAttribute('open');link.focus();}
