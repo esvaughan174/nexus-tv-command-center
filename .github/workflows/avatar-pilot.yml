@@ -1,7 +1,7 @@
-name: Build Command Center standby pilot
+name: Build Command Center icon refresh
 on:
   push:
-    branches: [experimental/standby-pilot-v0.6.0]
+    branches: [experimental/icon-refresh-v0.6.1]
     paths: [app/appinfo.json]
   workflow_dispatch:
 permissions:
@@ -29,4 +29,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "standby-pilot-v0.6.0" dist/*.ipk --target "$GITHUB_SHA" --prerelease --title "NEXUS Command Center Standby Pilot 0.6.0" --notes "Isolated app-local 15-minute standby with 30-second test toggle and wake on voice activity. LG native screen protection unchanged. Hardware test required. Preserve v0.5.9 and disable auto-update."
+          gh release create "icon-refresh-v0.6.1" dist/*.ipk --target "$GITHUB_SHA" --prerelease --title "NEXUS Command Center Icon Refresh 0.6.1" --notes "Cosmetic LG Home icon refresh using the exact current NEXUS avatar. Standby, voice, safety, and gateway code unchanged from 0.6.0. Preserve 0.6.0 and leave auto-update disabled."
