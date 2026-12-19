@@ -25,9 +25,54 @@ def derive(key, purpose):
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=SALT, info=purpose).derive(key)
 def encode(obj): return json.dumps(obj,separators=(",",":")).encode()
 def is_entity(value): return isinstance(value,str) and re.fullmatch(r"[a-z_]+\.[a-z0-9_]+",value)
+# Safety data is opt-in and configured locally; never expose entity IDs.
+def parse_safety_config(raw):
+    try:
+        data = json.loads(raw)
+        expected = {"smoke":4,"co":3,"leak":2}
+        def names(items, length=None):
+            return isinstance(items,list) and len(items)<=50 and (length is None or len(items)==length) and len(set(items))==len(items) and all(isinstance(n,str) and n.startswith("binary_sensor.") and is_entity(n) for n in items)
+        if not isinstance(data,dict) or set(data)!={"primary","aux","mute","health"}: return None
+        for key in expected:
+            if not names(data["primary"][key],expected[key]) or not names(data["aux"][key]): return None
+        if not names(data["mute"]): return None
+        health=data["health"]
+        if not isinstance(health,dict) or not names(list(health)) or any(v not in ("on","off") for v in health.values()): return None
+        return data
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return None
+
+def safety_summary(states, config):
+    if config is None:
+        return {"state":"offline","attributes":{"detail":"Safety not configured"}}
+    values = {x.get("entity_id"): x.get("state") for x in states if isinstance(x, dict)}
+    rows = {}
+    for key, names in config["primary"].items():
+        if key not in ("smoke","co","leak"): continue
+        readings = [values.get(n) for n in names]
+        rows[key] = {"clear": readings.count("off"), "active": readings.count("on"),
+                     "unknown": sum(v not in ("on","off") for v in readings),
+                     "aux_alert": any(values.get(n)=="on" for n in config["aux"][key])}
+    mute = sum(values.get(n)=="on" for n in config["mute"])
+    unknown = sum(row["unknown"] for row in rows.values())
+    health = dict(config["health"])
+    health.update({n:"off" for n in config["mute"] if values.get(n)!="on"})
+    health.update({n:"off" for key in rows for n in config["aux"][key] if values.get(n)!="on"})
+    issues = sum(values.get(n)!=expected for n,expected in health.items())
+    alert = any(row["active"] or row["aux_alert"] for row in rows.values())
+    mode = "alert" if alert else "offline" if unknown==9 else "attention" if (unknown or mute or issues) else "clear"
+    detail = []
+    if unknown: detail.append(str(unknown)+" unavailable")
+    if mute: detail.append(str(mute)+" mute flag"+("s" if mute!=1 else ""))
+    if issues: detail.append(str(issues)+" health check"+("s" if issues!=1 else ""))
+    if alert: detail.insert(0,"Alarm reported")
+    rows["detail"] = " · ".join(detail) if detail else "No active alarms reported"
+    return {"state":mode, "attributes":rows}
+
 class Gateway:
     def __init__(self, options, key_path, api):
         self.options=options; self.key_path=Path(key_path); self.api=api
+        self.safety_config=parse_safety_config(options.get('safety_config',''))
         self.lock=threading.RLock(); self.epoch=b64(secrets.token_bytes(16)); self.csrf=secrets.token_urlsafe(24)
         self.seen={}; self.last=0; self.last_launch=0
         self.key_path.parent.mkdir(parents=True,exist_ok=True)
@@ -54,6 +99,7 @@ class Gateway:
             state=selected.get(entity,{})
             attrs=state.get("attributes",{})
             result[alias]={"state":str(state.get("state","unavailable")),"attributes":{k:attrs[k] for k in ATTRS.get(alias,()) if k in attrs}}
+        result["safety"] = safety_summary(states, self.safety_config)
         return result
     def perform(self, req):
         if req.get("op")=="status": return {"ok":True,"states":self.snapshot()}
