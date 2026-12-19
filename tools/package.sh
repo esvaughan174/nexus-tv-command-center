@@ -9,7 +9,7 @@ id=com.nexus.commandcenter
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/data/usr/palm/applications/$id" "$tmp/data/usr/palm/packages/$id"
-for f in index.html app.js appinfo.json icon.png largeIcon.png nexus-avatar.webp avatar.bundle.js; do cp "$app/$f" "$tmp/data/usr/palm/applications/$id/$f"; done
+for f in index.html app.js appinfo.json nexus-avatar-icon-v062.png nexus-avatar-largeicon-v062.png nexus-avatar.webp avatar.bundle.js; do cp "$app/$f" "$tmp/data/usr/palm/applications/$id/$f"; done
 cp -r "$app/licenses" "$tmp/data/usr/palm/applications/$id/licenses"
 printf '{"id":"%s","version":"%s","app":"%s","apps":["%s"],"services":[]}' "$id" "$version" "$id" "$id" > "$tmp/data/usr/palm/packages/$id/packageinfo.json"
 size="$(du -sk "$tmp/data" | cut -f1)"

@@ -1,7 +1,7 @@
-name: Build Command Center icon refresh
+name: Build Command Center icon path refresh
 on:
   push:
-    branches: [experimental/icon-refresh-v0.6.1]
+    branches: [experimental/icon-path-refresh-v0.6.2]
     paths: [app/appinfo.json]
   workflow_dispatch:
 permissions:
@@ -25,8 +25,16 @@ jobs:
           find node_modules -maxdepth 2 -iname 'LICENSE*' -type f | while read -r f; do d="$(basename "$(dirname "$f")")"; cp "$f" "app/licenses/$d.txt"; done
           bash tools/package.sh app dist
           ar t dist/*.ipk
+          mkdir -p /tmp/nexus-icon-check
+          ar p dist/*.ipk data.tar.gz | tar -xzf - -C /tmp/nexus-icon-check
+          installed=/tmp/nexus-icon-check/usr/palm/applications/com.nexus.commandcenter
+          cmp "app/nexus-avatar-icon-v062.png" "$installed/nexus-avatar-icon-v062.png"
+          cmp "app/nexus-avatar-largeicon-v062.png" "$installed/nexus-avatar-largeicon-v062.png"
+          cmp app/appinfo.json "$installed/appinfo.json"
+          test ! -e "$installed/icon.png"
+          test ! -e "$installed/largeIcon.png"
       - name: Publish isolated prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "icon-refresh-v0.6.1" dist/*.ipk --target "$GITHUB_SHA" --prerelease --title "NEXUS Command Center Icon Refresh 0.6.1" --notes "Cosmetic LG Home icon refresh using the exact current NEXUS avatar. Standby, voice, safety, and gateway code unchanged from 0.6.0. Preserve 0.6.0 and leave auto-update disabled."
+          gh release create "icon-path-refresh-v0.6.2" dist/*.ipk --target "$GITHUB_SHA" --prerelease --title "NEXUS Command Center Icon Path Refresh 0.6.2" --notes "Versioned icon filenames to address LG launcher artwork cache. Existing app ID and runtime logic unchanged; preserve 0.6.1 for rollback."
