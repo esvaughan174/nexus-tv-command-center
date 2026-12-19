@@ -1,7 +1,7 @@
 import {SimliClient,LogLevel} from 'simli-client';
 const $=id=>document.getElementById(id),dlg=$('avatarDialog'),vid=$('avatarVideo'),aud=$('avatarAudio'),visual=$('coreVisual'),keybox=$('avatarCode'),link=$('avatarTest'),msg=$('avatarStatus');
 const enc=new TextEncoder(),dec=new TextDecoder(),sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let key='',session=null,client=null,job='',busy=false,gen=0,phase='idle',heard=false,sent=false,hard=null,finish=null,openRetry=0;
+let key='',session=null,client=null,job='',busy=false,gen=0,phase='idle',heard=false,sent=false,hard=null,finish=null,openRetry=0,lastDiagnostic='Waiting for avatar request';
 try{key=localStorage.getItem('nexus-avatar-pair')||'';}catch(e){}
 const hidden=()=>document.hidden||document.webkitHidden;
 function b64(b){let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
@@ -22,33 +22,34 @@ async function rpc(op,id){
  const r=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(p.iv),additionalData:enc.encode('avatar-response')},s.res,unb64(p.data))));
  if(r.request!==b64(iv)||!r.ok)throw Error('Avatar request rejected');return r;
 }
-function label(t){link.textContent=t;msg.textContent=t;}
+function label(t){link.textContent=t;if(!dlg.open)msg.textContent=t;}
+function diagnostic(t){lastDiagnostic=t;console.info('[NEXUS avatar] '+t);if(dlg.open)msg.textContent=t;}
 function clear(){
- ++gen;clearTimeout(hard);clearTimeout(finish);const old=client;client=null;job='';phase='idle';visual.classList.remove('avatar-live');vid.srcObject=null;aud.srcObject=null;
+ ++gen;clearTimeout(hard);clearTimeout(finish);hard=null;finish=null;heard=false;sent=false;const old=client;client=null;job='';phase='idle';visual.classList.remove('avatar-live');vid.srcObject=null;aud.srcObject=null;
  if(old)try{Promise.resolve(old.stop()).catch(()=>{});}catch(e){}
 }
-async function end(ok){const id=job;clear();if(id&&session&&!hidden())try{await rpc(ok?'done':'fail',id);}catch(e){}}
+async function end(ok,reason){const id=job;diagnostic(reason||(ok?'Speech finished':'Avatar stopped before completion'));clear();if(id&&session&&!hidden())try{await rpc(ok?'done':'fail',id);}catch(e){}}
 async function connect(id){
- const seq=++gen;job=id;phase='connecting';hard=setTimeout(()=>{if(seq===gen)end(false);},60000);
+ const seq=++gen;clearTimeout(finish);finish=null;heard=false;sent=false;job=id;phase='connecting';diagnostic('Connecting to avatar');hard=setTimeout(()=>{if(seq===gen)end(false,'Session timeout');},60000);
  try{
   const r=await rpc('claim',id);if(seq!==gen)return;const c=new SimliClient(r.token,vid,aud,null,LogLevel.ERROR);client=c;
-  c.on('error',()=>{if(seq===gen)end(false);});c.on('stop',()=>{if(seq===gen)end(false);});
-  c.on('speaking',()=>{if(seq===gen)heard=true;});c.on('silent',()=>{if(seq===gen&&heard&&sent){clearTimeout(finish);finish=setTimeout(()=>{if(seq===gen)end(true);},1200);}});
+  c.on('error',()=>{if(seq===gen)end(false,'Simli connection error');});c.on('stop',()=>{if(seq===gen)end(false,'Simli stopped');});
+  c.on('speaking',()=>{if(seq===gen&&phase==='speaking')heard=true;});c.on('silent',()=>{if(seq===gen&&phase==='speaking'&&heard&&sent){clearTimeout(finish);finish=setTimeout(()=>{if(seq===gen&&phase==='speaking')end(true);},1200);}});
   await Promise.race([c.start(),sleep(13000).then(()=>{throw Error('connect timeout');})]);
   if(seq!==gen||hidden())return;
   // Verify audio can start without a deliberate Play click before asking HA to commit.
   aud.muted=false;await Promise.race([aud.play(),sleep(3000).then(()=>{throw Error("audio not ready");})]);if(seq!==gen)return;
-  await rpc('ready',id);if(seq===gen)phase='ready';
- }catch(e){if(seq===gen)await end(false);}
+  phase='ready';diagnostic('Audio ready; waiting for HA commit');await rpc('ready',id);
+ }catch(e){if(seq===gen)await end(false,'Avatar connection or readiness failed');}
 }
 async function speak(id){
- const seq=gen,c=client;phase='speaking';heard=false;sent=false;
+ const seq=gen,c=client;clearTimeout(finish);finish=null;phase='speaking';heard=false;sent=false;diagnostic('HA committed; requesting speech audio');
  try{
   const r=await rpc('take',id);if(seq!==gen||hidden())return;
-  const pcm=unb64(r.pcm);visual.classList.add('avatar-live');document.body.classList.remove('dim');
+  const pcm=unb64(r.pcm);diagnostic('Speech audio received');visual.classList.add('avatar-live');document.body.classList.remove('dim');
   for(let i=0;i<pcm.length;i+=6000){if(seq!==gen)return;c.sendAudioData(pcm.slice(i,i+6000));await sleep(175);}
-  if(seq===gen){sent=true;finish=setTimeout(()=>{if(seq===gen)end(true);},6500);}
- }catch(e){if(seq===gen)await end(false);}
+  if(seq===gen){sent=true;finish=setTimeout(()=>{if(seq===gen&&phase==='speaking')end(true);},6500);}
+ }catch(e){if(seq===gen)await end(false,'Speech audio handoff failed');}
 }
 async function poll(){
  if(hidden()||!key||busy||Date.now()<openRetry)return;
@@ -57,11 +58,11 @@ async function poll(){
   if(r.phase==='prepared'&&phase==='idle'){// connect asynchronously so heartbeat continues during WebRTC handshake
     connect(r.id);
   }else if(r.phase==='committed'&&phase==='ready'&&job===r.id){speak(r.id);}
-  else if(r.phase==='idle'&&phase!=='idle'){clear();}
- }catch(e){session=null;clear();label('Avatar Offline');openRetry=Date.now()+3500;}finally{busy=false;}
+  else if(r.phase==='idle'&&phase!=='idle'){diagnostic('Server ended avatar session');clear();}
+ }catch(e){diagnostic('Avatar link interrupted');session=null;clear();label('Avatar Offline');openRetry=Date.now()+3500;}finally{busy=false;}
 }
 function closeDialog(){keybox.value='';if(dlg.close)dlg.close();else dlg.removeAttribute('open');link.focus();}
-link.onclick=()=>{if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');msg.textContent=key?'Avatar key saved.':'Enter pairing code from HA logs.';keybox.focus();};
+link.onclick=()=>{if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');msg.textContent=key?lastDiagnostic:'Enter pairing code from HA logs.';keybox.focus();};
 $('avatarConnect').onclick=async()=>{try{const v=keybox.value.trim();if(unb64(v).length!==16)throw Error('Enter the 22-character code.');clear();session=null;key=v;openRetry=0;await rpc('poll');localStorage.setItem('nexus-avatar-pair',key);label('Avatar Linked');closeDialog();}catch(e){key='';session=null;msg.textContent=e.message;label('Avatar Link');}};
 $('avatarSpeak').onclick=()=>{clear();key='';session=null;localStorage.removeItem('nexus-avatar-pair');label('Avatar Link');closeDialog();};
 $('avatarStop').onclick=closeDialog;dlg.addEventListener('cancel',e=>{e.preventDefault();closeDialog();});
