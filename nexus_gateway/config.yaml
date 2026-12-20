@@ -1,5 +1,5 @@
 name: NEXUS Local TV Gateway
-version: "0.1.2"
+version: "0.1.3"
 slug: nexus_tv_gateway
 description: Dedicated local encrypted TV status and entertainment gateway
 url: https://github.com/esvaughan174/nexus-tv-command-center
@@ -32,6 +32,11 @@ options:
   frontCamera: ""
   backCamera: ""
   safety_config: ""
+  bmwFuel: ""
+  bmwFuelTime: ""
+  bmwCheck: ""
+  bmwCheckTime: ""
+  bmwMileage: ""
 schema:
   tv_ip: str
   tv: str
@@ -47,3 +52,8 @@ schema:
   frontCamera: str
   backCamera: str
   safety_config: str
+  bmwFuel: str
+  bmwFuelTime: str
+  bmwCheck: str
+  bmwCheckTime: str
+  bmwMileage: str

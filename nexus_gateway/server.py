@@ -8,10 +8,10 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-ALIASES = ("tv","voice","inside","weather","washerPower","dryerPower","washerStatus","dryerStatus","washerActive","dryerActive","frontCamera","backCamera")
+ALIASES = ("tv","voice","inside","weather","washerPower","dryerPower","washerStatus","dryerStatus","washerActive","dryerActive","frontCamera","backCamera","bmwFuel","bmwFuelTime","bmwCheck","bmwCheckTime","bmwMileage")
 ORIGINAL_HOME = "input_boolean.nexus_tv_original_home"
 SOURCES = frozenset(("Live TV","Peacock","Paramount+","Netflix","Prime Video","Pluto TV","Hulu","Chromecast"))
-ATTRS = {"tv": ("source","source_list"), "inside": ("unit_of_measurement",), "weather": ("temperature","temperature_unit")}
+ATTRS = {"tv": ("source","source_list"), "inside": ("unit_of_measurement",), "weather": ("temperature","temperature_unit"), "bmwMileage": ("unit_of_measurement",)}
 SALT = b"nexus-tv-gateway-v1"
 AAD_REQ = b"nexus-v1-request"
 AAD_RES = b"nexus-v1-response"
@@ -176,7 +176,7 @@ def handler(g, ingress=False):
             if not ingress and self.path=="/challenge": return self.respond(200,encode({"epoch":g.epoch}))
             if ingress and self.path in ("/",""):
                 with g.lock:
-                    page=f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>NEXUS TV pairing</title><style>body{{font:18px system-ui;background:#081923;color:#c6f8ff;max-width:700px;margin:40px auto;padding:18px}}code{{display:block;padding:18px;background:#102f3c;font-size:24px;overflow-wrap:anywhere}}button{{padding:12px;background:#75dbe8}}</style><h1>NEXUS Local Gateway</h1><p>TV allowlist: {html.escape(g.tv_ip)} · port 8765</p><p>Enter the following pairing key directly on the TV. It controls only this gateway. Never send it in chat.</p><code>{b64(g.key)}</code><p>Configured entity mappings: {len(g.mapping)} / 12</p><form method=post action=rotate><input type=hidden name=csrf value="{g.csrf}"><button>Rotate pairing key (disconnects TV)</button></form>"""
+                    page=f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>NEXUS TV pairing</title><style>body{{font:18px system-ui;background:#081923;color:#c6f8ff;max-width:700px;margin:40px auto;padding:18px}}code{{display:block;padding:18px;background:#102f3c;font-size:24px;overflow-wrap:anywhere}}button{{padding:12px;background:#75dbe8}}</style><h1>NEXUS Local Gateway</h1><p>TV allowlist: {html.escape(g.tv_ip)} · port 8765</p><p>Enter the following pairing key directly on the TV. It controls only this gateway. Never send it in chat.</p><code>{b64(g.key)}</code><p>Configured entity mappings: {len(g.mapping)} / {len(ALIASES)}</p><form method=post action=rotate><input type=hidden name=csrf value="{g.csrf}"><button>Rotate pairing key (disconnects TV)</button></form>"""
                 return self.respond(200,page.encode(),"text/html; charset=utf-8")
             self.respond(404,b"{}")
         def do_POST(self):
